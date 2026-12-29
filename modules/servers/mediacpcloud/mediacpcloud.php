@@ -1,6 +1,7 @@
 <?php
 
 use WHMCS\Module\Server\mediacpcloud\MetricsProvider;
+use WHMCS\Service\Status;
 
 /**
  * WHMCS SDK Sample Provisioning Module

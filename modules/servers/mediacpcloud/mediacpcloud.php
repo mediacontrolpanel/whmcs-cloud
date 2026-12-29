@@ -327,7 +327,10 @@ function mediacpcloud_CreateAccount(array $params)
 			];
 			$requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], "/api/tenants/customers/{$customer['id']}/channels");
 			$response = request('post', $requestUrl, $params['serveraccesshash'], $payload);
-			var_dump($response);exit;
+			$channel = json_decode($response, true);
+			if (!is_string($channel['id'] ?? null) || trim($channel['id']) === '') {
+				return 'Could not confirm Live channel creation. Check the existing Cloud customer before retrying.';
+			}
 		} catch (Exception $e) {
 			// Record the error in WHMCS's module log.
 			logModuleCall(
@@ -363,7 +366,10 @@ function mediacpcloud_CreateAccount(array $params)
 			];
 			$requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], "/api/tenants/customers/{$customer['id']}/channels");
 			$response = request('post', $requestUrl, $params['serveraccesshash'], $payload);
-			var_dump($response);exit;
+			$channel = json_decode($response, true);
+			if (!is_string($channel['id'] ?? null) || trim($channel['id']) === '') {
+				return 'Could not confirm TV channel creation. Check the existing Cloud customer before retrying.';
+			}
 		} catch (Exception $e) {
 			// Record the error in WHMCS's module log.
 			logModuleCall(

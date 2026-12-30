@@ -21,9 +21,6 @@
         "docs": "https://www.mediacp.net/doc/cloud/admin-manual/whmcs-billing-provisioning-module/",
         "source": "https://github.com/mediacontrolpanel/whmcs-cloud"
     },
-    "require-dev": {
-        "phpunit/phpunit": "@stable"
-    },
     "extra": {
         "whmcs": {
             "compatibility": "9.1.*",
@@ -32,5 +29,15 @@
                 "php": "8.3.37"
             }
         }
+    },
+    "require": {
+        "php": ">=8.2 <8.7",
+        "ext-curl": "*"
+    },
+    "scripts": {
+        "test": [
+            "@php -d error_reporting=-1 tests/WHMCSModuleTest.php",
+            "@php -d error_reporting=-1 tests/api-timeouts.php"
+        ]
     }
 }

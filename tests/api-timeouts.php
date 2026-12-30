@@ -1,5 +1,13 @@
 <?php
-// Run with "php tests/api-timeouts.php". Keep the clock and cURL doubles out of PHPUnit.
+// Run separately so the clock and cURL doubles only affect this process.
+namespace WHMCS\Service {
+    class Status
+    {
+        public const ACTIVE = 'Active';
+        public const SUSPENDED = 'Suspended';
+    }
+}
+
 namespace WHMCS\Module\Server\Mediacpcloud {
     $standalone = PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__;
     if ($standalone) {
@@ -108,5 +116,13 @@ namespace {
     $check(mediacpcloud_ListAccounts($params)['success'] === false, 'Malformed list');
     $check(mediacpcloud_ListAccounts($params)['success'] === false, 'HTTP failure');
     $check(mediacpcloud_ListAccounts($params) === ['success' => true, 'accounts' => []], 'Empty list');
+    $account = ['id' => 'A', 'email' => 'a@example.invalid', 'plan' => 'Basic',
+        'created_at' => '2026-01-01 00:00:00', 'suspended_at' => null];
+    $suspended = array_replace($account, ['id' => 'B', 'suspended_at' => '2026-01-02 00:00:00']);
+    $replies = [[200, json_encode([$account, $suspended]), 0]];
+    $sync = mediacpcloud_ListAccounts($params);
+    $check($sync['success'] && array_column($sync['accounts'], 'status', 'domain') === [
+        'A' => 'Active', 'B' => 'Suspended',
+    ], 'Server Sync status mapping');
     echo "Cloud API timeout and failure checks passed.\n";
 }

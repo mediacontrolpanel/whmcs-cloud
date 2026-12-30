@@ -28,6 +28,12 @@ WHMCS 9.1 requires ionCube Loader 15.0.0 or later. The module uses PHP cURL. Che
 
 WHMCS stores the Cloud Video customer ID in the service’s **Domain** field. Leave this value in place so the module can match accounts and retrieve usage.
 
+## Development and testing
+
+Run `composer test` with PHP 8.2–8.6 and cURL. The tests simulate WHMCS and the Cloud API. They require no credentials or live services.
+
+Pull requests to `master` run Composer validation, PHP syntax checks and module tests on PHP 8.2, 8.3, 8.4, 8.5 and 8.6. PHP 8.5 and 8.6 are standalone test targets only. WHMCS 9.1 supports PHP 8.2–8.4.
+
 ## License
 
 [MIT](LICENSE)

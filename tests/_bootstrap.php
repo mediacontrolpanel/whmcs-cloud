@@ -1,6 +1,9 @@
 <?php
 
-// This is the bootstrap for PHPUnit testing.
+// Fail tests on PHP warnings and deprecations across all supported versions.
+set_error_handler(static function ($severity, $message, $file, $line) {
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
 
 if (!defined('WHMCS')) {
     define('WHMCS', true);

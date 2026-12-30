@@ -14,9 +14,9 @@ WHMCS 9.1 requires ionCube Loader 15.0.0 or later. The module uses PHP cURL. Che
 
 ## Installation and updates
 
-1. [Download the module](https://github.com/mediacontrolpanel/whmcs-cloud/archive/refs/heads/master.zip) and extract the archive.
+1. Download `whmcs-cloud.zip` from the [latest release](https://github.com/mediacontrolpanel/whmcs-cloud/releases/latest) and extract it. The archive contains a single top-level folder named `modules/`.
 2. If upgrading, back up the existing `modules/servers/mediacpcloud/` directory.
-3. Copy the complete `modules/servers/mediacpcloud/` directory into the same path under your WHMCS installation.
+3. Merge the extracted `modules/` folder into your WHMCS installation root. Keep other modules in place.
 4. Follow the [setup guide](https://www.mediacp.net/doc/cloud/admin-manual/whmcs-billing-provisioning-module/) to generate an API token, configure the **MediaCP Cloud** server and select a plan for each product.
 
 ## Account management and billing

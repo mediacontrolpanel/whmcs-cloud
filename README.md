@@ -1,47 +1,33 @@
-# WHMCS Sample Provisioning Module #
+# MediaCP Cloud Video for WHMCS
 
-## Summary ##
+Provision and manage MediaCP Cloud Video accounts from WHMCS. Map each WHMCS product to a Cloud Video plan and optionally create a Live channel, a TV channel, or both when the service is activated.
 
-Provisioning Modules, also referred to as Product or Server Modules, allow you
-to create modules that allow for the provisioning and management of products &
-services in WHMCS.
+**[Installation and configuration guide](https://www.mediacp.net/doc/cloud/admin-manual/whmcs-billing-provisioning-module/)**
 
-The sample files here demonstrates how a provisioning module for WHMCS should
-be structured and exercises all supported functionality.
+## Compatibility
 
-For more information, please refer to the documentation at:
-https://developers.whmcs.com/provisioning-modules/
+| WHMCS | PHP | Verification |
+| --- | --- | --- |
+| 9.1.x | 8.2, 8.3, 8.4 | Staging tests passed on WHMCS 9.1.3 with PHP 8.3.37. |
 
-## Recommended Module Content ##
+WHMCS 9.1 requires ionCube Loader 15.0.0 or later. The module uses PHP cURL. Check the [WHMCS 9.1 system requirements](https://docs.whmcs.com/9-1/installation-guide/system-requirements/) before upgrading PHP.
 
-The recommended structure of a provisioning module is as follows.
+## Installation and updates
 
-```
- provisioningmodule/
-  |- lib/
-  |- templates/
-  |- tests/
-  |  hooks.php
-  |  logo.png
-  |  provisioningmodule.php
-```
+1. [Download the module](https://github.com/mediacontrolpanel/whmcs-cloud/archive/refs/heads/master.zip) and extract the archive.
+2. If upgrading, back up the existing `modules/servers/mediacpcloud/` directory.
+3. Copy the complete `modules/servers/mediacpcloud/` directory into the same path under your WHMCS installation.
+4. Follow the [setup guide](https://www.mediacp.net/doc/cloud/admin-manual/whmcs-billing-provisioning-module/) to generate an API token, configure the **MediaCP Cloud** server and select a plan for each product.
 
-## Minimum Requirements ##
+## Account management and billing
 
-For the latest WHMCS minimum system requirements, please refer to
-https://docs.whmcs.com/System_Requirements
+- Create, suspend, reactivate and terminate customer accounts.
+- Change plans when customers upgrade or downgrade.
+- Match existing accounts with WHMCS Server Sync.
+- Configure usage billing for bandwidth, storage, channels, publishers and transcoding.
 
-We recommend your module follows the same minimum requirements wherever
-possible.
+WHMCS stores the Cloud Video customer ID in the service’s **Domain** field. Leave this value in place so the module can match accounts and retrieve usage.
 
-## Tests ##
+## License
 
-We strongly encourage you to write unit tests for your work. Within this SDK we
-provide a sample unit test based upon the widely used PHPUnit.
-
-## Useful Resources
-* [Developer Resources](https://developers.whmcs.com/)
-* [Hook Documentation](https://developers.whmcs.com/hooks/)
-* [API Documentation](https://developers.whmcs.com/api/)
-
-[WHMCS Limited](https://www.whmcs.com)
+[MIT](LICENSE)

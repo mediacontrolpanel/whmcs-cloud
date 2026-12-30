@@ -1,5 +1,6 @@
 <?php
 
+use WHMCS\Module\Server\Mediacpcloud\CloudApi;
 use WHMCS\Module\Server\mediacpcloud\MetricsProvider;
 use WHMCS\Service\Status;
 
@@ -38,10 +39,7 @@ if (!defined("WHMCS")) {
     die("This file cannot be accessed directly");
 }
 
-// Require any libraries needed for the module to function.
-// require_once __DIR__ . '/path/to/library/loader.php';
-//
-// Also, perform any initialization required by the service's library.
+require_once __DIR__ . '/lib/CloudApi.php';
 
 /**
  * Define module related meta data.
@@ -129,17 +127,9 @@ function mediacpcloud_MetricProvider($params)
  */
 function mediacpcloud_LoaderFunction($params)
 {
-    $requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], '/api/plans');
-
-    $response = request('get', $requestUrl, $params['serveraccesshash']);
-
-    // Attempt to decode the response
-    $packages = json_decode($response, true);
-
-    // Check to make sure valid json was returned
-    if (is_null($packages)) {
-        throw new Exception('Invalid response format');
-    }
+    $api = new CloudApi($params);
+    $packages = $api->getList('/api/plans');
+    $response = json_encode($packages);
 
     logModuleCall(
         'mediacpcloud',
@@ -153,62 +143,63 @@ function mediacpcloud_LoaderFunction($params)
     // ['value' => 'Display Label']
     $list = [];
     foreach ($packages as $package) {
-        $list[$package['name']] = ucfirst($package['name']);
+        if (!is_string($package->name ?? null) || trim($package->name) === '') {
+            throw new RuntimeException('Cloud API returned an invalid plan name.');
+        }
+        $list[$package->name] = ucfirst($package->name);
     }
 
     return $list;
 }
 
 
-function mediacpcloud_ListAccounts(array $params){
-		
-    $requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], '/api/customers');
-    $response = request('get', $requestUrl, $params['serveraccesshash']);
+function mediacpcloud_ListAccounts(array $params)
+{
+    $api = new CloudApi($params);
+    try {
+        $customers = $api->getList('/api/customers');
+    } catch (RuntimeException $e) {
+        return ['success' => false, 'error' => $e->getMessage()];
+    }
 
-    // Attempt to decode the response
-	$accounts = [];
-	foreach(json_decode($response,true) as $account){
-		$accounts[] = [
+    $accounts = [];
+    foreach ($customers as $account) {
+        foreach (['id', 'email', 'plan', 'created_at'] as $field) {
+            if (!is_string($account->$field ?? null) || trim($account->$field) === '') {
+                return ['success' => false, 'error' => "Cloud API returned an invalid customer $field."];
+            }
+        }
+        if (!property_exists($account, 'suspended_at')
+            || ($account->suspended_at !== null && !is_string($account->suspended_at))) {
+            return ['success' => false, 'error' => 'Cloud API returned an invalid suspension status.'];
+        }
+        $accounts[] = [
+            'email' => $account->email,
+            'username' => $account->email,
+            'domain' => $account->id,
+            'uniqueIdentifier' => $account->id,
+            'product' => $account->plan,
+            'primaryip' => '',
+            'created' => $account->created_at,
+            'status' => $account->suspended_at === null ? Status::ACTIVE : Status::SUSPENDED,
+        ];
+    }
 
-		// The remote accounts email address
-		'email' => $account['email'], 
-		
-		// The remote accounts username
-		'username' => $account['email'], 
-		// The remote accounts primary domain name
-		'domain' => $account['id'], 
-		// This can be one of the above fields or something different.
-		// In this example, the unique identifier is the domain name
-		'uniqueIdentifier' => $account['id'], 
-		// The accounts package on the remote server
-		'product' => $account['plan'],
-		// The remote accounts primary IP Address
-		'primaryip' => '', 
-		// The remote accounts creation date (Format: Y-m-d H:i:s)
-		'created' => $account['created_at'], 
-		// The remote accounts status (Status::ACTIVE or Status::SUSPENDED)
-		'status' => $account['suspended_at'] === NULL ? Status::ACTIVE : Status::SUSPENDED, 
-		];
-	}
-	
+    $response = json_encode($customers);
     logModuleCall(
         'mediacpcloud',
         __FUNCTION__,
-		json_encode([
-			'url' => $requestUrl,
-			'token' => $params['serveraccesshash'],
-			'payload' => []
-		]),
+        json_encode([
+            'url' => $api->url('/api/customers'),
+            'token' => $params['serveraccesshash'],
+            'payload' => []
+        ]),
         $response,
         $response
     );
-	
-	return [
-		'success' => true,
-		'accounts' => $accounts,
-	];
-}
 
+    return ['success' => true, 'accounts' => $accounts];
+}
 
 /**
  * Provision a new instance of a product/service.
@@ -228,6 +219,7 @@ function mediacpcloud_ListAccounts(array $params){
  */
 function mediacpcloud_CreateAccount(array $params)
 {
+    $api = new CloudApi($params);
     try {
         $payload = [
             'name'  => $params['clientsdetails']['fullname'],
@@ -236,8 +228,17 @@ function mediacpcloud_CreateAccount(array $params)
             'plan' => $params['configoption1'],
             'password_confirmation' => $params['password'],
         ];
-        $requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], '/api/customers');
-        $response = request('post', $requestUrl, $params['serveraccesshash'], $payload);
+        $customer = $api->request('POST', '/api/customers', $payload);
+        if (!is_string($customer['email'] ?? null) || trim($customer['email']) === '') {
+            throw new RuntimeException('Cloud API returned no customer email.');
+        }
+    } catch (RuntimeException $e) {
+        return 'Could not confirm customer creation. ' . $e->getMessage() . ' Check Cloud before retrying.';
+    }
+
+    try {
+        $requestUrl = $api->url('/api/customers');
+        $response = json_encode($customer);
 
         logModuleCall(
             'mediacpcloud',
@@ -250,12 +251,6 @@ function mediacpcloud_CreateAccount(array $params)
             $response,
             $response
         );
-
-        $customer = \json_decode($response, true);
-
-        if (isset($customer['message'])) {
-            return $customer['message'];
-        }
 
         $results = localAPI('UpdateClientProduct', [
             'domain' => $customer['id'],
@@ -294,96 +289,50 @@ function mediacpcloud_CreateAccount(array $params)
 	# TODO: Move this into eloquent style
 	full_query("UPDATE tblhosting SET username='".  $customer['email']  ."' WHERE id='".$params["accountid"]."'");
 	
-	# Lookup plan details if creating live or tv channel
-	if ( $params['configoption2'] == 'on' || $params['configoption3'] == 'on' ){
-		# Lookup plan details for bitrate
-		$requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], "/api/plans");
-		$response = request('get', $requestUrl, $params['serveraccesshash']);
-		$plans = \json_decode($response);
-		$bitrate = 4092;
-		foreach($plans as $plan){
-			if ($plan->name == $params['configoption1']) break;
-		}
-	}
-	
-	# Create live channel
-	if ( $params['configoption2'] == 'on' ){
-		
-		$channelName = $params['clientsdetails']['fullname'] . "'s Channel";
-		if ( !empty($params['clientdetails']['companyname']) && strlen($params['clientdetails']['companyname']) > 2 ){
-			$channelName = $params['clientdetails']['companyname'];
-		}
+    $channels = [];
+    if (($params['configoption2'] ?? '') === 'on') {
+        $channels['live'] = "'s Channel";
+    }
+    if (($params['configoption3'] ?? '') === 'on') {
+        $channels['tv'] = "'s TV Channel";
+    }
+    if (!$channels) {
+        return 'success';
+    }
 
-		try {
-			$payload = [
-				'name' => $channelName,
-				'type' => 'live',
-				'bitrate' => $plan->bitrate, // Default to plan bitrate
-				'allow_publishing' => $plan->allow_publishing ?? false,
-				'allow_rewind' => $plan->allow_rewind ?? false,
-				'allow_recording' => $plan->allow_recording ?? false,
-				'reduced_latency' => $plan->reduced_latency ?? false,
-				'allow_advertising' => $plan->allow_advertising ?? false,
-			];
-			$requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], "/api/tenants/customers/{$customer['id']}/channels");
-			$response = request('post', $requestUrl, $params['serveraccesshash'], $payload);
-			$channel = json_decode($response, true);
-			if (!is_string($channel['id'] ?? null) || trim($channel['id']) === '') {
-				return 'Could not confirm Live channel creation. Check the existing Cloud customer before retrying.';
-			}
-		} catch (Exception $e) {
-			// Record the error in WHMCS's module log.
-			logModuleCall(
-				'mediacpcloud',
-				__FUNCTION__,
-				$params,
-				$e->getMessage(),
-				$e->getTraceAsString()
-			);
+    $step = 'load the channel plan';
+    try {
+        $plan = null;
+        foreach ($api->getList('/api/plans') as $candidate) {
+            if (($candidate->name ?? null) === $params['configoption1']) {
+                $plan = $candidate;
+                break;
+            }
+        }
+        if (!is_numeric($plan->bitrate ?? null)) {
+            throw new RuntimeException('The selected plan or its bitrate is missing.');
+        }
 
-			return $e->getMessage();
-		}
-	}
-	
-	# Create tv channel
-	if ( $params['configoption3'] == 'on' ){
-		
-		$channelName = $params['clientsdetails']['fullname'] . "'s TV Channel";
-		if ( !empty($params['clientdetails']['companyname']) && strlen($params['clientdetails']['companyname']) > 2 ){
-			$channelName = $params['clientdetails']['companyname'];
-		}
+        $company = $params['clientdetails']['companyname'] ?? '';
+        foreach ($channels as $type => $suffix) {
+            $label = $type === 'live' ? 'Live' : 'TV';
+            $step = "confirm $label channel creation";
+            $api->request('POST', "/api/tenants/customers/{$customer['id']}/channels", [
+                'name' => strlen($company) > 2 ? $company : $params['clientsdetails']['fullname'] . $suffix,
+                'type' => $type,
+                'bitrate' => $plan->bitrate,
+                'allow_publishing' => $plan->allow_publishing ?? false,
+                'allow_rewind' => $plan->allow_rewind ?? false,
+                'allow_recording' => $plan->allow_recording ?? false,
+                'reduced_latency' => $plan->reduced_latency ?? false,
+                'allow_advertising' => $plan->allow_advertising ?? false,
+            ]);
+        }
+    } catch (RuntimeException $e) {
+        $progress = ($type ?? null) === 'tv' && isset($channels['live']) ? 'The Live channel was created. ' : '';
+        return $progress . "Could not $step. " . $e->getMessage() . ' Check the existing Cloud customer before retrying.';
+    }
 
-		try {
-			$payload = [
-				'name' => $channelName,
-				'type' => 'tv',
-				'bitrate' => $plan->bitrate, // Default to plan bitrate
-				'allow_publishing' => $plan->allow_publishing ?? false,
-				'allow_rewind' => $plan->allow_rewind ?? false,
-				'allow_recording' => $plan->allow_recording ?? false,
-				'reduced_latency' => $plan->reduced_latency ?? false,
-				'allow_advertising' => $plan->allow_advertising ?? false,
-			];
-			$requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], "/api/tenants/customers/{$customer['id']}/channels");
-			$response = request('post', $requestUrl, $params['serveraccesshash'], $payload);
-			$channel = json_decode($response, true);
-			if (!is_string($channel['id'] ?? null) || trim($channel['id']) === '') {
-				return 'Could not confirm TV channel creation. Check the existing Cloud customer before retrying.';
-			}
-		} catch (Exception $e) {
-			// Record the error in WHMCS's module log.
-			logModuleCall(
-				'mediacpcloud',
-				__FUNCTION__,
-				$params,
-				$e->getMessage(),
-				$e->getTraceAsString()
-			);
-
-			return $e->getMessage();
-		}
-	}
-    
     return 'success';
 }
 
@@ -406,8 +355,10 @@ function mediacpcloud_SuspendAccount(array $params)
         $payload = [
             'email' => $params['clientsdetails']['email'],
         ];
-        $requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], '/api/customers/suspend');
-        $response = request('post', $requestUrl, $params['serveraccesshash'], $payload);
+        $api = new CloudApi($params);
+        $path = '/api/customers/suspend';
+        $requestUrl = $api->url($path);
+        $response = json_encode($api->request('POST', $path, $payload));
 
         logModuleCall(
             'mediacpcloud',
@@ -422,12 +373,8 @@ function mediacpcloud_SuspendAccount(array $params)
             $response
         );
 
-        $result = \json_decode($response, true);
-
-        if (isset($result['message'])) {
-            return $result['message'];
-        }
-
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
     } catch (Exception $e) {
         // Record the error in WHMCS's module log.
         logModuleCall(
@@ -463,8 +410,10 @@ function mediacpcloud_UnsuspendAccount(array $params)
         $payload = [
             'email' => $params['clientsdetails']['email'],
         ];
-        $requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], '/api/customers/unsuspend');
-        $response = request('post', $requestUrl, $params['serveraccesshash'], $payload);
+        $api = new CloudApi($params);
+        $path = '/api/customers/unsuspend';
+        $requestUrl = $api->url($path);
+        $response = json_encode($api->request('POST', $path, $payload));
 
         logModuleCall(
             'mediacpcloud',
@@ -479,11 +428,8 @@ function mediacpcloud_UnsuspendAccount(array $params)
             $response
         );
 
-        $result = \json_decode($response, true);
-
-        if (isset($result['message'])) {
-            return $result['message'];
-        }
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
     } catch (Exception $e) {
         // Record the error in WHMCS's module log.
         logModuleCall(
@@ -519,8 +465,10 @@ function mediacpcloud_TerminateAccount(array $params)
             'email' => $params['clientsdetails']['email'],
         ];
 
-        $requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], '/api/customers/' . $params['domain']);
-        $response = request('delete', $requestUrl, $params['serveraccesshash']);
+        $api = new CloudApi($params);
+        $path = '/api/customers/' . $params['domain'];
+        $requestUrl = $api->url($path);
+        $response = json_encode($api->request('DELETE', $path));
 
         logModuleCall(
             'mediacpcloud',
@@ -535,11 +483,8 @@ function mediacpcloud_TerminateAccount(array $params)
             $response
         );
 
-        $result = \json_decode($response, true);
-
-        if (isset($result['message'])) {
-            return $result['message'];
-        }
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
     } catch (Exception $e) {
         // Record the error in WHMCS's module log.
         logModuleCall(
@@ -625,8 +570,10 @@ function mediacpcloud_ChangePackage(array $params)
             'plan'    => $params['configoption1'],
         ];
 
-        $requestUrl = requestUrl($params['serverhttpprefix'], $params['serverhostname'], $params['serverport'], '/api/customers/' . $params['domain']);
-        $response = request('put', $requestUrl, $params['serveraccesshash'], $payload);
+        $api = new CloudApi($params);
+        $path = '/api/customers/' . $params['domain'];
+        $requestUrl = $api->url($path);
+        $response = json_encode($api->request('PUT', $path, $payload));
 
         logModuleCall(
             'mediacptenancies',
@@ -641,12 +588,8 @@ function mediacpcloud_ChangePackage(array $params)
             $response
         );
 
-        $result = \json_decode($response, true);
-
-        if (isset($result['message'])) {
-            return $result['message'];
-        }
-
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
     } catch (Exception $e) {
         // Record the error in WHMCS's module log.
         logModuleCall(
@@ -1070,77 +1013,5 @@ function mediacpcloud_ClientArea(array $params)
                 'usefulErrorHelper' => $e->getMessage(),
             ),
         );
-    }
-}
-
-if (!function_exists('requestUrl')) {
-    function requestUrl($serverhttpprefix, $serverhostname, $serverport, $path)
-    {
-        return sprintf('%s://%s:%s%s', $serverhttpprefix, $serverhostname, $serverport, $path);
-    }
-}
-
-if (!function_exists('request')) {
-    function request($action, $url, $token, $params = [])
-    {
-        $payload = \json_encode($params);
-
-        // Prepare new cURL resource
-        $ch = \curl_init();
-        \curl_setopt($ch, CURLOPT_URL, $url);
-        \curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-//        \curl_setopt($ch, CURLINFO_HEADER_OUT, true);
-
-        switch ($action) {
-            case 'get':
-                \curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                    'Accept: application/json',
-                    'Authorization: Bearer ' . $token
-                ]);
-                break;
-            case 'post':
-                \curl_setopt($ch, CURLOPT_POST, true);
-                \curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-
-                // Set HTTP Header for POST request
-                \curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                        'Content-Type: application/json',
-                        'Accept: application/json',
-                        'Content-Length: ' . strlen($payload),
-                        'Authorization: Bearer ' . $token
-                    ]
-                );
-                break;
-            case 'delete':
-                \curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "DELETE");
-
-                // Set HTTP Header for POST request
-                \curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                    'Accept: application/json',
-                    'Authorization: Bearer ' . $token
-                ]);
-                break;
-            case 'put':
-                \curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "PUT");
-                \curl_setopt($ch, CURLOPT_POST, 1);
-                \curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-                // Set HTTP Header for POST request
-                \curl_setopt($ch, CURLOPT_HTTPHEADER, [
-                    'Content-Type: application/json',
-                    'Accept: application/json',
-                    'Content-Length: ' . strlen($payload),
-                    'Authorization: Bearer ' . $token
-                ]);
-                break;
-
-        }
-
-        // Submit the POST request
-        $result = \curl_exec($ch);
-
-        // Close cURL session handle
-        \curl_close($ch);
-
-        return $result;
     }
 }
